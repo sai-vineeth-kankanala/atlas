@@ -1,8 +1,12 @@
 """Command-line tools.
 
-  python -m atlas.cli sync --days 30   # copy the last 30 days of Gmail into the database
-  python -m atlas.cli load-samples     # load synthetic sample emails instead (demo/testing)
-  python -m atlas.cli stats            # show how many emails are stored and the latest ones
+  python -m atlas.cli sync --days 30     # copy the last 30 days of Gmail into the database
+  python -m atlas.cli load-samples       # load synthetic sample emails instead (demo/testing)
+  python -m atlas.cli stats              # show how many emails are stored and the latest ones
+  python -m atlas.cli analyze --limit 20 # AI reads new emails and saves what it found
+  python -m atlas.cli insights           # show what the AI found
+  python -m atlas.cli upcoming --days 14 # bills and deadlines coming up
+  python -m atlas.cli eval               # measure AI accuracy on the sample emails
 """
 import argparse
 import logging
@@ -13,6 +17,7 @@ from atlas.repository import count_emails, existing_gmail_ids, recent_emails, sa
 from atlas.samples import load_samples
 
 log = logging.getLogger("atlas")
+TRUST_ICON = {"verified": "[OK]   ", "check": "[CHECK]", "review": "[REVIEW]"}
 
 
 def cmd_sync(days: int) -> None:
@@ -64,22 +69,99 @@ def cmd_stats() -> None:
             print(f"{e.received_at:%Y-%m-%d}  {(e.sender or '')[:30]:<30}  {e.subject or '(no subject)'}")
 
 
+def cmd_analyze(limit: int) -> None:
+    from atlas.ai_analyzer import create_analyzer
+    from atlas.insights import save_insight, unprocessed_emails
+
+    analyzer = create_analyzer()
+    Session = create_session_factory()
+    with Session() as session:
+        emails = unprocessed_emails(session, limit)
+        log.info("Analyzing %d new emails with %s", len(emails), analyzer.model)
+        done = 0
+        for email in emails:
+            try:
+                analysis = analyzer.analyze(email.sender, email.subject, email.body, email.received_at)
+                insight = save_insight(session, email, analysis, analyzer.model)
+                session.commit()
+                done += 1
+                log.info("Email %d -> %s (%s)", email.id, insight.category, insight.trust)
+            except Exception as exc:  # one failure must not stop the rest; never log email content
+                session.rollback()
+                log.warning("Could not analyze email %d (%s)", email.id, type(exc).__name__)
+    log.info("Done: %d emails analyzed", done)
+
+
+def cmd_insights() -> None:
+    from atlas.insights import list_insights
+
+    Session = create_session_factory()
+    with Session() as session:
+        for i in list_insights(session, limit=30):
+            extra = ""
+            if i.amount is not None:
+                extra += f" ${i.amount:,.2f}"
+            if i.due_date:
+                extra += f" due {i.due_date:%b %d}"
+            if i.event_at:
+                extra += f" on {i.event_at:%b %d %H:%M}"
+            print(f"{TRUST_ICON[i.trust]} {i.category:<15} {i.summary}{extra}")
+
+
+def cmd_upcoming(days: int) -> None:
+    from atlas.insights import upcoming_deadlines
+
+    Session = create_session_factory()
+    with Session() as session:
+        items = upcoming_deadlines(session, days)
+        if not items:
+            print(f"Nothing due in the next {days} days.")
+        for i in items:
+            amount = f"${i.amount:,.2f}" if i.amount is not None else ""
+            print(f"{i.due_date:%a %b %d}  {TRUST_ICON[i.trust]} {i.category:<12} {amount:>10}  {i.summary}")
+
+
+def cmd_eval() -> None:
+    from atlas.ai_analyzer import create_analyzer
+    from atlas.evaluation import evaluate
+
+    report = evaluate(create_analyzer())
+    for sid, want, got, ok in report.rows:
+        print(f"{'PASS' if ok else 'FAIL'}  sample {sid}: expected {want:<25} got {got}")
+    print(f"\nCategory accuracy : {report.category}")
+    print(f"Amount accuracy   : {report.amount}")
+    print(f"Due date accuracy : {report.due_date}")
+    print(f"Event date accuracy: {report.event_date}")
+    print(f"Trust levels      : {report.trust_counts}")
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # keep request logs quiet
     parser = argparse.ArgumentParser(prog="atlas")
     sub = parser.add_subparsers(dest="command", required=True)
     sync = sub.add_parser("sync", help="Copy recent Gmail emails into the database")
     sync.add_argument("--days", type=int, default=30)
     sub.add_parser("load-samples", help="Load synthetic sample emails")
     sub.add_parser("stats", help="Show stored email count and latest emails")
+    analyze = sub.add_parser("analyze", help="AI reads new emails and saves what it found")
+    analyze.add_argument("--limit", type=int, default=20)
+    sub.add_parser("insights", help="Show what the AI found")
+    upcoming = sub.add_parser("upcoming", help="Bills and deadlines coming up")
+    upcoming.add_argument("--days", type=int, default=14)
+    sub.add_parser("eval", help="Measure AI accuracy on the sample emails")
     args = parser.parse_args()
 
-    if args.command == "sync":
-        cmd_sync(args.days)
-    elif args.command == "load-samples":
-        cmd_load_samples()
-    else:
-        cmd_stats()
+    commands = {
+        "sync": lambda: cmd_sync(args.days),
+        "load-samples": cmd_load_samples,
+        "stats": cmd_stats,
+        "analyze": lambda: cmd_analyze(args.limit),
+        "insights": cmd_insights,
+        "upcoming": lambda: cmd_upcoming(args.days),
+        "eval": cmd_eval,
+    }
+    commands[args.command]()
 
 
 if __name__ == "__main__":

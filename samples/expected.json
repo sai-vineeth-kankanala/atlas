@@ -1,0 +1,17 @@
+{
+  "001": {"category": ["bill"], "amount": [420.0], "due_in_days": 5},
+  "002": {"category": ["bill"], "amount": [1350.0], "due_in_days": 8},
+  "003": {"category": ["bill"], "amount": [35.0, 612.48], "due_in_days": 12},
+  "004": {"category": ["bill", "price_change"], "amount": [684.0], "due_in_days": 20},
+  "005": {"category": ["bill"], "amount": [84.17], "due_in_days": 9},
+  "006": {"category": ["price_change", "bill"], "amount": [17.99]},
+  "007": {"category": ["job_application"]},
+  "008": {"category": ["interview"], "event_in_days": 3},
+  "009": {"category": ["assessment"], "due_in_days": 4},
+  "010": {"category": ["rejection"]},
+  "011": {"category": ["offer"], "due_in_days": 6},
+  "012": {"category": ["recruiter"]},
+  "013": {"category": ["appointment"], "event_in_days": 7},
+  "014": {"category": ["newsletter"]},
+  "015": {"category": ["suspicious"]}
+}

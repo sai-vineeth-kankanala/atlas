@@ -11,6 +11,11 @@ services:
       - "5432:5432"
     volumes:
       - atlas-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
 
 volumes:
   atlas-pg-data:

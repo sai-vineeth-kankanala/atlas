@@ -2,14 +2,17 @@
 from collections.abc import Iterator
 
 from fastapi import Depends, FastAPI
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
 from atlas.db import create_session_factory
 from atlas.insights import list_insights, upcoming_deadlines
+from atlas.job_tracker import list_jobs
+from atlas.reminders import build_reminders
 from atlas.models import EmailInsight
 from atlas.repository import recent_emails
 
-app = FastAPI(title="Atlas", version="0.2.0")
+app = FastAPI(title="Atlas", version="0.3.0")
 _session_factory: sessionmaker | None = None
 
 
@@ -75,3 +78,34 @@ def get_insights(category: str | None = None, limit: int = 100,
 def get_upcoming(days: int = 14, session: Session = Depends(get_session)) -> list[dict]:
     """Bills and deadlines due in the next N days, soonest first."""
     return [insight_to_dict(i) for i in upcoming_deadlines(session, min(max(days, 1), 365))]
+
+
+@app.get("/jobs")
+def get_jobs(status: str | None = None, session: Session = Depends(get_session)) -> list[dict]:
+    """Job tracker: one row per company with its status and timeline."""
+    return [
+        {"company": j.company, "role": j.role, "status": j.status, "first_seen": j.first_seen,
+         "last_update": j.last_update, "timeline": j.timeline}
+        for j in list_jobs(session, status)
+    ]
+
+
+@app.get("/reminders")
+def get_reminders(days: int = 7, session: Session = Depends(get_session)) -> list[dict]:
+    """Deadlines, interviews and appointments in the next N days."""
+    return [{"day": r.day, "kind": r.kind, "text": r.text, "trust": r.trust, "email_id": r.email_id}
+            for r in build_reminders(session, horizon=min(max(days, 1), 60))]
+
+
+class Question(BaseModel):
+    question: str
+
+
+@app.post("/ask")
+def ask(body: Question, session: Session = Depends(get_session)) -> dict:
+    """Ask Atlas a question. Returns the answer and every step the AI took."""
+    from atlas.assistant import create_assistant
+
+    steps: list[str] = []
+    answer = create_assistant().ask(body.question[:500], session, on_step=steps.append)
+    return {"answer": answer, "steps": steps}

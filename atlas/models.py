@@ -53,3 +53,19 @@ class EmailInsight(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     email: Mapped[Email] = relationship(back_populates="insight")
+
+    
+
+class JobApplication(Base):
+    """One company you're in a hiring process with, built automatically from job emails."""
+
+    __tablename__ = "job_applications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_key: Mapped[str] = mapped_column(String(200), unique=True, index=True)  # normalized name
+    company: Mapped[str] = mapped_column(String(200))  # display name
+    role: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(30), index=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_update: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    timeline: Mapped[list] = mapped_column(JSON, default=list)  # [{date, status, summary, email_id}]

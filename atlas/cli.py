@@ -7,6 +7,9 @@
   python -m atlas.cli insights           # show what the AI found
   python -m atlas.cli upcoming --days 14 # bills and deadlines coming up
   python -m atlas.cli eval               # measure AI accuracy on the sample emails
+  python -m atlas.cli jobs               # job tracker: every company and its status
+  python -m atlas.cli reminders          # what's coming up in the next 7 days
+  python -m atlas.cli ask "What's due this week?"   # ask Atlas anything
 """
 import argparse
 import logging
@@ -89,7 +92,11 @@ def cmd_analyze(limit: int) -> None:
             except Exception as exc:  # one failure must not stop the rest; never log email content
                 session.rollback()
                 log.warning("Could not analyze email %d (%s)", email.id, type(exc).__name__)
-    log.info("Done: %d emails analyzed", done)
+        from atlas.job_tracker import rebuild_job_tracker
+
+        companies = rebuild_job_tracker(session)
+        session.commit()
+    log.info("Done: %d emails analyzed, job tracker updated (%d companies)", done, companies)
 
 
 def cmd_insights() -> None:
@@ -135,6 +142,43 @@ def cmd_eval() -> None:
     print(f"Trust levels      : {report.trust_counts}")
 
 
+def cmd_jobs() -> None:
+    from atlas.job_tracker import list_jobs, rebuild_job_tracker
+
+    Session = create_session_factory()
+    with Session() as session:
+        rebuild_job_tracker(session)
+        session.commit()
+        jobs = list_jobs(session)
+        if not jobs:
+            print("No job emails found yet. Run: python -m atlas.cli analyze")
+        for j in jobs:
+            steps = " -> ".join(t["status"] for t in j.timeline)
+            role = f" ({j.role})" if j.role else ""
+            print(f"{j.status.upper():<18} {j.company}{role}\n{'':<18} {steps}  [last update {j.last_update:%b %d}]")
+
+
+def cmd_reminders(days: int) -> None:
+    from atlas.reminders import build_reminders
+
+    Session = create_session_factory()
+    with Session() as session:
+        items = build_reminders(session, horizon=days)
+        if not items:
+            print(f"Nothing coming up in the next {days} days.")
+        for r in items:
+            print(f"{TRUST_ICON[r.trust]} {r.text}")
+
+
+def cmd_ask(question: str) -> None:
+    from atlas.assistant import create_assistant
+
+    Session = create_session_factory()
+    with Session() as session:
+        answer = create_assistant().ask(question, session, on_step=lambda text: print(f"  ... {text}"))
+    print(f"\nAtlas: {answer}")
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # keep request logs quiet
@@ -150,6 +194,11 @@ def main() -> None:
     upcoming = sub.add_parser("upcoming", help="Bills and deadlines coming up")
     upcoming.add_argument("--days", type=int, default=14)
     sub.add_parser("eval", help="Measure AI accuracy on the sample emails")
+    sub.add_parser("jobs", help="Job tracker: every company and its status")
+    reminders = sub.add_parser("reminders", help="What's coming up soon")
+    reminders.add_argument("--days", type=int, default=7)
+    ask = sub.add_parser("ask", help="Ask Atlas a question in plain English")
+    ask.add_argument("question")
     args = parser.parse_args()
 
     commands = {
@@ -160,6 +209,9 @@ def main() -> None:
         "insights": cmd_insights,
         "upcoming": lambda: cmd_upcoming(args.days),
         "eval": cmd_eval,
+        "jobs": cmd_jobs,
+        "reminders": lambda: cmd_reminders(args.days),
+        "ask": lambda: cmd_ask(args.question),
     }
     commands[args.command]()
 

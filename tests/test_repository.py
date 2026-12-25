@@ -41,11 +41,11 @@ def test_recent_emails_newest_first(session):
 def test_samples_load_and_fill_dates(session):
     now = datetime(2026, 12, 25, tzinfo=timezone.utc)
     samples = load_samples(now=now)
-    assert len(samples) == 15
+    assert len(samples) == 17
     car = next(s for s in samples if s["gmail_id"] == "sample-001")
     assert "December 30, 2026" in car["body"]  # {date:+5}
     assert "{date" not in car["body"]
     for s in samples:
         save_email(session, s, source="sample")
     session.commit()
-    assert count_emails(session) == 15
+    assert count_emails(session) == 17

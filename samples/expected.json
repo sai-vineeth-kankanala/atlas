@@ -13,5 +13,8 @@
   "012": {"category": ["recruiter"]},
   "013": {"category": ["appointment"], "event_in_days": 7},
   "014": {"category": ["newsletter"]},
-  "015": {"category": ["suspicious"]}
+ "015": {"category": ["suspicious"]},
+  "016": {"category": ["job_application"]},
+  "017": {"category": ["job_application"]}
+
 }

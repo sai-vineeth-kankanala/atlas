@@ -1,0 +1,16 @@
+# Local development database only.
+services:
+  postgres:
+    image: postgres:17
+    container_name: atlas-postgres
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: atlas_dev_password   # local dev only
+      POSTGRES_DB: atlas
+    ports:
+      - "5432:5432"
+    volumes:
+      - atlas-pg-data:/var/lib/postgresql/data
+
+volumes:
+  atlas-pg-data:

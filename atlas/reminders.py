@@ -26,6 +26,7 @@ def _when(day: date, today: date) -> str:
 def build_reminders(session: Session, today: date | None = None, horizon: int = 7) -> list[Reminder]:
     today = today or date.today()
     reminders: list[Reminder] = []
+    deadline_keys: set[tuple[int, date]] = set()  # (email, day) pairs already listed as a deadline
 
     for i in upcoming_deadlines(session, days=horizon, today=today):
         what = i.company or i.category.replace("_", " ")
@@ -34,6 +35,7 @@ def build_reminders(session: Session, today: date | None = None, horizon: int = 
         reminders.append(Reminder(i.due_date, "deadline",
                                   f"{what}{amount} due {i.due_date:%a %b %d} ({_when(i.due_date, today)}){check}",
                                   i.trust, i.email_id))
+        deadline_keys.add((i.email_id, i.due_date))
 
     events = session.scalars(
         select(EmailInsight).options(joinedload(EmailInsight.email))
@@ -42,6 +44,8 @@ def build_reminders(session: Session, today: date | None = None, horizon: int = 
     ).all()
     for i in events:
         day = i.event_at.date()
+        if (i.email_id, day) in deadline_keys:
+            continue  # same email, same day as a deadline: show it once, not twice
         if today <= day <= today + timedelta(days=horizon):
             what = i.category.replace("_", " ").capitalize()
             who = f" with {i.company}" if i.company else ""

@@ -42,3 +42,14 @@ def test_scam_never_becomes_a_reminder(session):
                           "evidence": {"amount": "$499.99", "due_date": "December 26"}},
         body="Pay $499.99 by December 26")
     assert build_reminders(session, today=TODAY) == []
+
+
+def test_deadline_and_event_from_the_same_email_are_shown_once(session):
+    add(session, "assess", {"category": "assessment", "confidence": 0.95, "summary": "Coding test",
+                            "company": "Northwind", "due_date": "2026-12-29", "event_at": "2026-12-29T23:59",
+                            "action_needed": True,
+                            "evidence": {"due_date": "December 29", "event_at": "December 29, 11:59 PM"}},
+        body="Complete the test by December 29, 11:59 PM")
+    reminders = build_reminders(session, today=TODAY)
+    assert len(reminders) == 1
+    assert reminders[0].kind == "deadline"

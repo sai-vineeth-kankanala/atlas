@@ -1,0 +1,154 @@
+<header class="top">
+  <div>
+    <h1>Atlas</h1>
+    <p class="muted">Your personal assistant &middot; read-only &middot; runs on your computer</p>
+  </div>
+  @if (data(); as d) {
+    <div class="stats">
+      <span class="chip">{{ d.stats.emails }} emails</span>
+      <span class="chip verified">{{ d.stats.verified }} verified</span>
+      <span class="chip review">{{ d.stats.review + d.stats.check }} to check</span>
+      <span class="chip danger">{{ d.stats.suspicious }} suspicious</span>
+      <button class="ghost" (click)="load()">Refresh</button>
+    </div>
+  }
+</header>
+
+@if (loadError()) {
+  <div class="error-box">{{ loadError() }}</div>
+}
+
+@if (data(); as d) {
+  <main class="grid">
+    <!-- Next 7 days -->
+    <section class="card">
+      <h2>Next 7 days</h2>
+      @for (r of d.reminders; track $index) {
+        <button class="row" (click)="openProof(r.email_id)">
+          <span class="day">
+            <strong>{{ r.day | date: 'EEE d' : 'UTC' }}</strong>
+            <small>{{ daysLeft(r.day) === 0 ? 'today' : 'in ' + daysLeft(r.day) + 'd' }}</small>
+          </span>
+          <span class="text">{{ r.text }}</span>
+          <span class="badge" [class]="'badge ' + r.trust">{{ trustLabel(r.trust) }}</span>
+        </button>
+      } @empty {
+        <p class="muted">Nothing in the next 7 days.</p>
+      }
+    </section>
+
+    <!-- Bills and deadlines -->
+    <section class="card">
+      <h2>Bills &amp; deadlines (30 days)</h2>
+      <table>
+        <tbody>
+          @for (i of d.upcoming; track i.email_id) {
+            <tr (click)="openProof(i.email_id)">
+              <td>
+                <strong>{{ i.company || i.category }}</strong>
+                <small class="muted block">{{ i.summary }}</small>
+              </td>
+              <td class="num">{{ i.amount !== null ? (i.amount | currency: (i.currency || 'USD')) : '' }}</td>
+              <td class="num">{{ i.due_date | date: 'MMM d' : 'UTC' }}</td>
+              <td><span [class]="'badge ' + i.trust">{{ trustLabel(i.trust) }}</span></td>
+            </tr>
+          } @empty {
+            <tr><td class="muted">No upcoming bills.</td></tr>
+          }
+        </tbody>
+      </table>
+      <p class="hint">Click any row to see the exact sentence in the email it came from.</p>
+    </section>
+
+    <!-- Job pipeline -->
+    <section class="card wide">
+      <h2>Job pipeline</h2>
+      @if (d.offers.length) {
+        @for (o of d.offers; track o.company) {
+          <div class="offer">
+            <strong>Offer: {{ o.company }}</strong> &middot; {{ o.role }} &mdash; this needs your decision.
+          </div>
+        }
+      }
+      <div class="pipeline">
+        @for (stage of pipeline(); track stage.key) {
+          <div class="column">
+            <h3>{{ stage.label }} <span class="count">{{ stage.jobs.length }}</span></h3>
+            @for (j of stage.jobs; track j.company) {
+              <button class="job" (click)="openProof(j.timeline[j.timeline.length - 1].email_id)">
+                <strong>{{ j.company }}</strong>
+                <small>{{ j.role }}</small>
+                <small class="muted">updated {{ j.last_update | date: 'MMM d' }}</small>
+              </button>
+            } @empty {
+              <p class="muted small">&mdash;</p>
+            }
+          </div>
+        }
+      </div>
+      @if (d.closed_jobs.length) {
+        <p class="muted small">Closed: {{ d.closed_jobs.length }} (rejected)</p>
+      }
+    </section>
+
+    <!-- Ask Atlas, live -->
+    <section class="card wide ask">
+      <h2>Ask Atlas</h2>
+      <form (submit)="$event.preventDefault(); ask()">
+        <input
+          [value]="question()"
+          (input)="question.set($any($event.target).value)"
+          placeholder="Ask about your bills, deadlines or job applications"
+          maxlength="500"
+        />
+        <button type="submit" [disabled]="asking()">{{ asking() ? 'Thinking...' : 'Ask' }}</button>
+      </form>
+      <div class="suggestions">
+        @for (s of suggestions; track s) {
+          <button class="ghost" [disabled]="asking()" (click)="ask(s)">{{ s }}</button>
+        }
+      </div>
+
+      @if (steps().length) {
+        <ol class="steps">
+          @for (step of steps(); track $index) {
+            <li>{{ step }}</li>
+          }
+          @if (asking()) {
+            <li class="pulse">working...</li>
+          }
+        </ol>
+      }
+      @if (answer()) {
+        <div class="answer">{{ answer() }}</div>
+      }
+      @if (askError()) {
+        <div class="error-box">{{ askError() }}</div>
+      }
+    </section>
+  </main>
+}
+
+<!-- Proof popup -->
+@if (proof(); as p) {
+  <div class="overlay" (click)="closeProof()">
+    <div class="modal" (click)="$event.stopPropagation()">
+      <div class="modal-head">
+        <div>
+          <h2>{{ p.subject }}</h2>
+          <p class="muted">{{ p.from }} &middot; {{ p.received_at | date: 'MMM d, y' }}</p>
+        </div>
+        <span [class]="'badge ' + p.trust">{{ trustLabel(p.trust) }}</span>
+      </div>
+      @if (p.summary) {
+        <p><strong>Atlas understood:</strong> {{ p.summary }}</p>
+      }
+      @for (note of p.trust_notes; track $index) {
+        <p class="warn">&#9888; {{ note }}</p>
+      }
+      <pre class="body">@for (seg of segments(); track $index) {@if (seg.mark) {<mark>{{ seg.text }}</mark>} @else {{{ seg.text }}}}</pre>
+      <p class="hint">Highlighted text is the exact proof the AI used.</p>
+      <button (click)="closeProof()">Close</button>
+    </div>
+  </div>
+}

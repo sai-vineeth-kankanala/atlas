@@ -170,6 +170,16 @@ def cmd_reminders(days: int) -> None:
             print(f"{TRUST_ICON[r.trust]} {r.text}")
 
 
+def cmd_reverify() -> None:
+    from atlas.insights import reverify_all
+
+    Session = create_session_factory()
+    with Session() as session:
+        changed = reverify_all(session)
+        session.commit()
+    log.info("Re-checked all stored results: %d changed trust level", changed)
+
+
 def cmd_ask(question: str) -> None:
     from atlas.assistant import create_assistant
 
@@ -194,6 +204,7 @@ def main() -> None:
     upcoming = sub.add_parser("upcoming", help="Bills and deadlines coming up")
     upcoming.add_argument("--days", type=int, default=14)
     sub.add_parser("eval", help="Measure AI accuracy on the sample emails")
+    sub.add_parser("reverify", help="Re-run the verification rules on stored results (no AI call)")
     sub.add_parser("jobs", help="Job tracker: every company and its status")
     reminders = sub.add_parser("reminders", help="What's coming up soon")
     reminders.add_argument("--days", type=int, default=7)
@@ -209,6 +220,7 @@ def main() -> None:
         "insights": cmd_insights,
         "upcoming": lambda: cmd_upcoming(args.days),
         "eval": cmd_eval,
+        "reverify": cmd_reverify,
         "jobs": cmd_jobs,
         "reminders": lambda: cmd_reminders(args.days),
         "ask": lambda: cmd_ask(args.question),

@@ -3,8 +3,10 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { Dashboard, LiveMessage, Proof } from './models';
 
-const API = 'http://localhost:8000';
-const LIVE = 'ws://localhost:8000/ws/ask';
+// '/api' goes to the Python API through the Angular dev proxy (see proxy.conf.json),
+// so the page and the API share one address and no port is hard-coded here.
+const API = '/api';
+const LIVE = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws/ask`;
 
 /** Talks to the Atlas Python API. Everything here only reads data. */
 @Injectable({ providedIn: 'root' })

@@ -64,3 +64,22 @@ def upcoming_deadlines(session: Session, days: int = 14, today: date | None = No
         .order_by(EmailInsight.due_date)
     )
     return list(session.scalars(query))
+
+def reverify_all(session: Session) -> int:
+    """Run the verification rules again on every stored result, without calling the AI.
+    Use after improving the rules. Returns how many results changed trust level."""
+    changed = 0
+    for insight in session.scalars(select(EmailInsight)).all():
+        analysis = {
+            "confidence": insight.confidence,
+            "amount": insight.amount,
+            "due_date": insight.due_date.isoformat() if insight.due_date else None,
+            "event_at": insight.event_at.isoformat() if insight.event_at else None,
+            "evidence": dict(insight.evidence or {}),
+        }
+        trust, notes = verify(analysis, insight.email.body or "")
+        if trust != insight.trust:
+            changed += 1
+        insight.trust, insight.trust_notes, insight.evidence = trust, notes, analysis["evidence"]
+    session.flush()
+    return changed

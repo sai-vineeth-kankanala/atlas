@@ -6,6 +6,12 @@ where each job application stands. You can ask it questions by typing or by talk
 It runs on your own computer with free, local AI. It is read-only: it cannot send email, pay bills or
 change anything in your Gmail account.
 
+![Atlas dashboard with upcoming deadlines, bills, a job pipeline and the voice assistant](docs/dashboard.png)
+
+*The dashboard, showing the made-up sample emails included in this repository.*
+
+**Built with** Python, FastAPI, SQLAlchemy, PostgreSQL, Angular, Ollama and faster-whisper.
+
 ## What it does
 
 - **Reads email**: copies recent Gmail messages into a local database, or loads synthetic samples to try it out.
@@ -15,6 +21,24 @@ change anything in your Gmail account.
 - **Tracks job applications**: one entry per company, from applied to offer or rejection.
 - **Answers questions**: an agent looks things up with read-only tools and shows each step live.
 - **Talks**: hands-free conversation with follow-up questions; you can interrupt it.
+
+## How it works
+
+```text
+Gmail (read-only) or samples
+        |  sync / load-samples
+        v
+   PostgreSQL  <-->  analyze: local AI extracts facts, then plain code checks them
+        |
+        v
+     FastAPI   <-->  assistant: local AI with read-only tools, plus speech to text
+        |
+        v
+ Angular dashboard
+```
+
+On the 17 sample emails, `qwen2.5:7b` gets every category, amount and date right. The samples are small and
+made up, so expect lower accuracy on real mail. Run `python -m atlas.cli eval` to measure it yourself.
 
 ## Setup
 

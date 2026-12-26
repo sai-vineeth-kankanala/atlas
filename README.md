@@ -63,15 +63,44 @@ python -m atlas.cli load-samples
 python -m atlas.cli analyze
 ```
 
-To use your own Gmail, create an OAuth client of type **Desktop app** in Google Cloud with the Gmail API
-enabled, save it as `credentials.json` in this folder, then run:
+To use your own email, follow the next section instead.
 
-```powershell
-python -m atlas.cli sync --days 30     # opens the browser to sign in the first time
-python -m atlas.cli analyze --limit 200
-```
+### Connect your Gmail
 
-Run both again whenever you want new mail. Samples and real email share one database.
+Atlas uses your own Google Cloud project, so nobody else is involved. You do this once, and it is free.
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com), sign in and create a project, for
+   example "Atlas".
+2. Search for **Gmail API** and click **Enable**.
+3. Open **Google Auth Platform** (called **OAuth consent screen** in older versions) and click **Get started**.
+   Enter an app name and your email address, and choose **External** as the audience.
+4. Under **Audience**, add your own Gmail address as a **test user**. Without this, Google blocks the sign-in.
+5. Under **Clients**, create an OAuth client of type **Desktop app** and download its JSON file.
+6. Rename the file to `credentials.json` and put it in this folder. Git ignores it; never share or commit it.
+7. Check that `TOKEN_ENCRYPTION_KEY` is set in `.env`. It encrypts your sign-in on disk.
+8. Copy your email and let the AI read it:
+
+   ```powershell
+   python -m atlas.cli sync --days 30
+   python -m atlas.cli analyze --limit 200
+   ```
+
+The first `sync` opens your browser. Google warns that it hasn't verified the app, which is expected because
+the app is your own: check that it shows the name you chose, then continue. Atlas asks only for permission to
+**read** Gmail.
+
+Analysis can take several seconds per email. Run both commands again whenever you want new mail; emails
+already stored are skipped. Samples and real email share one database.
+
+| Problem | Fix |
+| --- | --- |
+| `credentials.json not found` | Check the file name and that it is in this folder. Windows may have saved it as `credentials.json.json`. |
+| `Access blocked` or `access_denied` | Add your Gmail address as a test user (step 4). |
+| `Gmail API has not been used` | Enable the Gmail API in the same project (step 2). |
+| `invalid_grant` or expired token | Google ends sign-ins after 7 days while the app is in testing. Delete `data/google_token.bin` and run `sync` again. |
+
+To disconnect, remove Atlas from your [Google account connections](https://myaccount.google.com/connections)
+and delete `data/google_token.bin`.
 
 ### Run it
 

@@ -6,6 +6,7 @@ Two interchangeable "brains":
 Both return the same dictionary, so the rest of Atlas doesn't care which one is used.
 """
 import json
+import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -68,6 +69,11 @@ Resolve dates using the date the email was received. Evidence quotes must be cop
 {CATEGORY_GUIDE}"""
 
 
+# How much text the local model can read at once. Ollama's default (4096) silently cuts off long emails.
+# The assistant uses the same number, so Ollama doesn't reload the model when switching between them.
+CONTEXT_TOKENS = 8192
+
+
 class AnalysisError(Exception):
     pass
 
@@ -95,6 +101,17 @@ def _text_or_none(value: Any) -> str | None:
     return text if text and text.lower() not in {"null", "none", "n/a"} else None
 
 
+def _currency_or_none(value: Any) -> str | None:
+    """Only real 3-letter codes. Anything else ("dollars") would not fit the database column."""
+    text = (_text_or_none(value) or "").upper()
+    return text if re.fullmatch(r"[A-Z]{3}", text) else None
+
+
+def _short_text_or_none(value: Any, limit: int = 200) -> str | None:
+    text = _text_or_none(value)
+    return text[:limit] if text else None
+
+
 def normalize_analysis(raw: dict) -> dict:
     """Clean up whatever the model returned into the exact shape Atlas expects.
     Small local models sometimes return wrong types or extra text; this makes the rest safe."""
@@ -108,10 +125,10 @@ def normalize_analysis(raw: dict) -> dict:
         "category": category if category in CATEGORIES else "other",
         "confidence": confidence,
         "summary": _text_or_none(raw.get("summary")) or "No summary.",
-        "company": _text_or_none(raw.get("company")),
-        "role": _text_or_none(raw.get("role")),
+        "company": _short_text_or_none(raw.get("company")),
+        "role": _short_text_or_none(raw.get("role")),
         "amount": _number_or_none(raw.get("amount")),
-        "currency": _text_or_none(raw.get("currency")),
+        "currency": _currency_or_none(raw.get("currency")),
         "due_date": _text_or_none(raw.get("due_date")),
         "event_at": _text_or_none(raw.get("event_at")),
         "meeting_link": _text_or_none(raw.get("meeting_link")),
@@ -139,7 +156,7 @@ class OllamaAnalyzer:
                 "model": self.model,
                 "stream": False,
                 "format": "json",                 # forces valid JSON output
-                "options": {"temperature": 0},    # same email -> same answer
+                "options": {"temperature": 0, "num_ctx": CONTEXT_TOKENS},  # temperature 0: same email -> same answer
                 "messages": [
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": format_email(sender, subject, body, received_at)},

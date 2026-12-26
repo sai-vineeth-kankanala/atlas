@@ -88,3 +88,11 @@ def test_suspicious_email_never_needs_action_and_is_not_a_deadline(session):
 
     assert insight.action_needed is False
     assert upcoming_deadlines(session, days=14, today=RECEIVED.date()) == []
+
+
+def test_values_that_would_not_fit_the_database_are_cleaned_up():
+    from atlas.ai_analyzer import normalize_analysis
+
+    assert normalize_analysis({"currency": "dollars"})["currency"] is None
+    assert normalize_analysis({"currency": "usd"})["currency"] == "USD"
+    assert len(normalize_analysis({"company": "x" * 500})["company"]) == 200

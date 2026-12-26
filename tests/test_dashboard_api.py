@@ -11,7 +11,10 @@ from tests.test_job_tracker import NOW, add
 
 
 class FakeAssistant:
-    def ask(self, question, session, today=None, on_step=None):
+    calls: list = []
+
+    def ask(self, question, session, today=None, on_step=None, history=None, spoken=False):
+        FakeAssistant.calls.append({"question": question, "history": history, "spoken": spoken})
         on_step("Thinking about your question...")
         on_step("Using tool: job_applications")
         on_step("Answer ready.")
@@ -87,3 +90,40 @@ def test_live_ask_refuses_other_websites(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/ws/ask", headers={"Origin": "https://evil.example"}) as ws:
             ws.receive_json()
+
+def test_live_conversation_remembers_earlier_turns_until_reset(client):
+    FakeAssistant.calls.clear()
+
+    def ask(ws, question, voice=True):
+        ws.send_json({"question": question, "voice": voice})
+        while (msg := ws.receive_json())["type"] == "step":
+            pass
+        return msg
+
+    with client.websocket_connect("/ws/ask") as ws:
+        ask(ws, "When is my next interview?")
+        ask(ws, "And the one after that?")
+        ws.send_json({"type": "reset"})
+        ask(ws, "New topic", voice=False)
+
+    first, second, third = FakeAssistant.calls
+    assert first["history"] == [] and first["spoken"] is True
+    assert [m["content"] for m in second["history"]] == [
+        "When is my next interview?", "You asked: When is my next interview?"]
+    assert third["history"] == [] and third["spoken"] is False
+
+
+def test_requests_for_another_host_name_are_refused(client):
+    assert client.get("/dashboard", headers={"Host": "evil.example"}).status_code == 400
+    assert client.get("/dashboard", headers={"Host": "localhost:8000"}).status_code == 200
+
+
+def test_live_ask_survives_malformed_messages(client):
+    with client.websocket_connect("/ws/ask") as ws:
+        for bad in ("not json", "[1, 2]"):
+            ws.send_text(bad)
+            assert ws.receive_json()["type"] == "error"
+        ws.send_json({"question": "Still there?"})
+        while (msg := ws.receive_json())["type"] == "step":
+            pass
+        assert msg == {"type": "answer", "text": "You asked: Still there?"}

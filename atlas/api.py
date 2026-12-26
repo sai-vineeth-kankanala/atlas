@@ -3,6 +3,8 @@
 Security notes:
 - Runs on your own computer only (uvicorn listens on 127.0.0.1 by default).
 - Only the Angular dashboard (localhost:4200) may call it from a browser (CORS + WebSocket origin check).
+- Only requests addressed to this computer are answered (host check), so a website can't reach your
+  emails by pointing its own domain name at 127.0.0.1 ("DNS rebinding").
 - Everything here only READS data. There are no endpoints that send, pay or delete anything.
 """
 import asyncio
@@ -10,11 +12,13 @@ import logging
 from collections.abc import Callable, Iterator
 from datetime import date
 
-from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from atlas.db import create_session_factory
 from atlas.insights import list_insights, upcoming_deadlines
@@ -22,19 +26,22 @@ from atlas.job_tracker import list_jobs
 from atlas.models import Email, EmailInsight, JobApplication
 from atlas.reminders import build_reminders
 from atlas.repository import count_emails, recent_emails
+from atlas.voice import MAX_AUDIO_BYTES, get_transcriber
 
 log = logging.getLogger("atlas.api")
 
 DASHBOARD_ORIGINS = ["http://localhost:4200", "http://127.0.0.1:4200"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]  # "testserver" is the name the tests use
 OPEN_STATUSES = {"applied", "recruiter_contact", "assessment", "interview"}
 
-app = FastAPI(title="Atlas", version="0.4.0")
+app = FastAPI(title="Atlas", version="0.5.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=DASHBOARD_ORIGINS,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
 _session_factory: sessionmaker | None = None
 
@@ -179,6 +186,26 @@ def get_reminders(days: int = 7, session: Session = Depends(get_session)) -> lis
             for r in build_reminders(session, horizon=min(max(days, 1), 60))]
 
 
+@app.post("/voice/transcribe")
+async def transcribe(request: Request, transcriber=Depends(get_transcriber)) -> dict:
+    """Turn a short voice recording (the raw audio file as the request body) into text.
+    The audio is processed in memory and never saved or logged."""
+    received = bytearray()
+    async for chunk in request.stream():  # stop reading as soon as it's too big
+        received.extend(chunk)
+        if len(received) > MAX_AUDIO_BYTES:
+            raise HTTPException(status_code=413, detail="Recording is too long.")
+    if not received:
+        raise HTTPException(status_code=400, detail="No audio received.")
+    audio = bytes(received)
+    try:
+        text = await run_in_threadpool(transcriber.transcribe, audio)  # slow work, off the main thread
+    except Exception:  # noqa: BLE001
+        log.exception("Transcription failed")
+        raise HTTPException(status_code=422, detail="Could not understand the audio.")
+    return {"text": text}
+
+
 class Question(BaseModel):
     question: str
 
@@ -195,11 +222,13 @@ def ask(body: Question, session: Session = Depends(get_session),
 @app.websocket("/ws/ask")
 async def ask_live(ws: WebSocket, factory: sessionmaker = Depends(get_session_factory),
                    assistant_factory: Callable = Depends(get_assistant_factory)) -> None:
-    """Live version of /ask: sends each agent step the moment it happens.
+    """Live conversation with Atlas. Each agent step is sent the moment it happens.
 
-    Browser sends:  {"question": "..."}
+    Browser sends:  {"question": "...", "voice": true|false}   or   {"type": "reset"}
     Server sends:   {"type": "step", "text": ...} (many), then {"type": "answer", "text": ...}
                     or {"type": "error", "text": ...}
+    The connection remembers the conversation, so follow-up questions work ("and the one after?").
+    The memory lives only in this connection: it is never saved and is gone when the page closes.
     """
     origin = ws.headers.get("origin")
     if origin is not None and origin not in DASHBOARD_ORIGINS:
@@ -207,10 +236,21 @@ async def ask_live(ws: WebSocket, factory: sessionmaker = Depends(get_session_fa
         return
     await ws.accept()
     loop = asyncio.get_running_loop()
+    history: list[dict] = []
     try:
         while True:
-            data = await ws.receive_json()
+            try:
+                data = await ws.receive_json()
+            except ValueError:  # not JSON
+                data = None
+            if not isinstance(data, dict):
+                await ws.send_json({"type": "error", "text": "Atlas didn't understand that message."})
+                continue
+            if data.get("type") == "reset":
+                history.clear()
+                continue
             question = str(data.get("question", "")).strip()[:500]
+            spoken = bool(data.get("voice"))
             if not question:
                 await ws.send_json({"type": "error", "text": "Please type a question."})
                 continue
@@ -222,7 +262,8 @@ async def ask_live(ws: WebSocket, factory: sessionmaker = Depends(get_session_fa
 
             def run() -> str:  # the AI call is slow and blocking, so it runs in a thread
                 with factory() as session:
-                    return assistant_factory().ask(question, session, on_step=on_step)
+                    return assistant_factory().ask(question, session, on_step=on_step,
+                                                   history=list(history), spoken=spoken)
 
             task = loop.run_in_executor(None, run)
             while not task.done() or not queue.empty():
@@ -231,10 +272,14 @@ async def ask_live(ws: WebSocket, factory: sessionmaker = Depends(get_session_fa
                 except asyncio.TimeoutError:
                     pass
             try:
-                await ws.send_json({"type": "answer", "text": task.result()})
+                answer = task.result()
             except Exception:  # noqa: BLE001
                 log.exception("Live ask failed")
                 await ws.send_json({"type": "error",
                                     "text": "Atlas couldn't answer. Is Ollama running?"})
+                continue
+            history.extend([{"role": "user", "content": question},
+                            {"role": "assistant", "content": answer}])
+            await ws.send_json({"type": "answer", "text": answer})
     except WebSocketDisconnect:
         return

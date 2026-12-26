@@ -91,40 +91,79 @@
       }
     </section>
 
-    <!-- Ask Atlas, live -->
+    <!-- Talk with Atlas -->
     <section class="card wide ask">
-      <h2>Ask Atlas</h2>
+      <div class="ask-head">
+        <h2>Talk with Atlas</h2>
+        @if (chat().length) {
+          <button type="button" class="ghost small-btn" [disabled]="asking()" (click)="newConversation()">New conversation</button>
+        }
+      </div>
+
+      <div class="call" [class]="'call ' + mode()">
+        <button
+          type="button"
+          class="orb"
+          [style.--level]="micLevel()"
+          (click)="mode() === 'off' ? startConversation() : endConversation()"
+          [attr.aria-label]="mode() === 'off' ? 'Start conversation' : 'End conversation'"
+        >
+          {{ mode() === 'off' ? '🎙' : '■' }}
+        </button>
+        <div>
+          <strong>{{ modeLabel() }}</strong>
+          <p class="muted small">
+            @if (mode() === 'off') {
+              Click the circle and talk normally. Atlas answers out loud, and you can interrupt it.
+            } @else {
+              Click the circle to end. Headphones work best, so Atlas doesn't hear itself.
+            }
+          </p>
+        </div>
+      </div>
+      @if (voiceError()) {
+        <div class="error-box">{{ voiceError() }}</div>
+      }
+      @if (mode() !== 'off' && micSilent()) {
+        <div class="error-box">
+          Your microphone is sending no sound. Check that it isn't muted (keyboard mic key or Windows sound
+          settings) and that no other app (Teams, Zoom) is using it.
+        </div>
+      }
+
+      <div class="chat">
+        @for (turn of chat(); track $index) {
+          <div [class]="'bubble ' + turn.who" [class.error]="turn.error">
+            @if (turn.who === 'atlas' && turn.steps.length) {
+              <ol class="steps">
+                @for (step of turn.steps; track $index) {
+                  <li>{{ step }}</li>
+                }
+              </ol>
+            }
+            @if (turn.text) {
+              <div>{{ turn.text }}</div>
+            } @else if (turn.who === 'atlas') {
+              <div class="pulse muted">working...</div>
+            }
+          </div>
+        }
+      </div>
+
       <form (submit)="$event.preventDefault(); ask()">
         <input
           [value]="question()"
           (input)="question.set($any($event.target).value)"
-          placeholder="Ask about your bills, deadlines or job applications"
+          placeholder="Or type a question..."
           maxlength="500"
         />
-        <button type="submit" [disabled]="asking()">{{ asking() ? 'Thinking...' : 'Ask' }}</button>
+        <button type="submit" [disabled]="asking()">{{ asking() ? 'Thinking...' : 'Send' }}</button>
       </form>
       <div class="suggestions">
         @for (s of suggestions; track s) {
           <button class="ghost" [disabled]="asking()" (click)="ask(s)">{{ s }}</button>
         }
       </div>
-
-      @if (steps().length) {
-        <ol class="steps">
-          @for (step of steps(); track $index) {
-            <li>{{ step }}</li>
-          }
-          @if (asking()) {
-            <li class="pulse">working...</li>
-          }
-        </ol>
-      }
-      @if (answer()) {
-        <div class="answer">{{ answer() }}</div>
-      }
-      @if (askError()) {
-        <div class="error-box">{{ askError() }}</div>
-      }
     </section>
   </main>
 }

@@ -22,6 +22,12 @@ class Settings:
     ollama_model: str = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
     anthropic_api_key: str = os.getenv("ANTHROPIC_API_KEY", "")
     anthropic_model: str = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
+    ollama_keep_alive: str = os.getenv("OLLAMA_KEEP_ALIVE", "30m")  # keep the model loaded so answers are fast
+
+    # Week 5: voice. Speech to text runs locally with faster-whisper.
+    whisper_model: str = os.getenv("WHISPER_MODEL", "base.en")      # base.en is fast; small.en is more accurate
+    whisper_device: str = os.getenv("WHISPER_DEVICE", "cpu")        # "cuda" needs NVIDIA's CUDA 12 + cuDNN 9 libraries
+    whisper_compute: str = os.getenv("WHISPER_COMPUTE", "int8")     # use "float16" with cuda
 
 
 settings = Settings()

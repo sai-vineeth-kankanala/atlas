@@ -147,3 +147,7 @@ cd web; npm test -- --watch=false
 ```
 
 The tests use fakes, so they need neither Ollama, Docker nor Gmail.
+
+## License
+
+[MIT](LICENSE)
